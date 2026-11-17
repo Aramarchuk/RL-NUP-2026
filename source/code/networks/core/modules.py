@@ -39,15 +39,15 @@ class Residual(nn.Module):
         if block.in_channels == block.out_channels:
             self.bypass = nn.Identity()
         else:
-            conv = {1: nn.Conv1d, 2: nn.Conv2d, 3: nn.Conv3d}[spatial_dims]
-            self.bypass = conv(
+            self.bypass = nn.Linear(
                 block.in_channels,
                 block.out_channels,
-                kernel_size=1,
             )
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
-        return self.bypass(x) + self.block(x)
+        return self.bypass(
+            x.movedim(1, -1)
+        ).movedim(-1, 1) + self.block(x)
 
 
 class Bottleneck(nn.Module):
@@ -85,15 +85,15 @@ class Bottleneck(nn.Module):
     """
 
     def __init__(
-        self,
-        in_channels: int,
-        out_channels: int,
-        bottleneck: float = 0.25,
-        norm_layer: Callable[[int], nn.Module] = nn.BatchNorm2d,
-        linear_layer: Callable[..., nn.Module] = functools.partial(
-            nn.Conv2d, kernel_size=1),
-        activation: Callable[[], nn.Module] = nn.GELU,
-        **kwargs
+            self,
+            in_channels: int,
+            out_channels: int,
+            bottleneck: float = 0.25,
+            norm_layer: Callable[[int], nn.Module] = nn.BatchNorm2d,
+            linear_layer: Callable[..., nn.Module] = functools.partial(
+                nn.Conv2d, kernel_size=1),
+            activation: Callable[[], nn.Module] = nn.GELU,
+            **kwargs
     ):
         super().__init__()
         self.in_channels = in_channels
@@ -145,23 +145,34 @@ class ResNet(nn.Module):
     """
 
     def __init__(
-        self,
-        n_channels: Sequence[int],
-        n_modules: Sequence[int],
-        **kwargs
+            self,
+            n_channels: Sequence[int],
+            n_modules: Sequence[int],
+            **kwargs
     ):
         super().__init__()
-        self.layers = torch.nn.Sequential()
+
+        assert len(n_channels) == len(n_modules)
+        assert len(n_channels) > 0
 
         self.n_channels = n_channels
         self.n_modules = n_modules
 
-        ## YOUR CODE HERE
-        # Initialize the necessary layers
+        self.layers = nn.Sequential()
+
+        for i, (channels, modules) in enumerate(
+                zip(n_channels, n_modules)):
+
+            for _ in range(modules):
+                self.layers.append(Residual(Bottleneck(
+                    channels, channels, **kwargs
+                )))
+
+            if i + 1 < len(n_channels):
+                self.layers.append(Residual(Bottleneck(
+                    channels, n_channels[i + 1], **kwargs
+                )))
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         signal = x
-        ## YOUR CODE HERE
-        # Code forward pass
-        return signal
-
+        return self.layers(signal)

@@ -43,12 +43,20 @@ class ConvNet(nn.Module):
                  mid_channels,
                  **kwargs):
         super().__init__()
-        ## Initialize the necessary layers
-        # Placeholder until the layers are written (then delete it): one linear layer,
-        # the same for every point, from the label of the point to its logit. It trains,
-        # but it cannot play Go.
+
         self.embedding = nn.Embedding(in_channels, mid_channels)
-        self.resnet = ResNet(**kwargs)
+
+        self.scalar_projection = nn.Conv2d(
+            2, mid_channels, kernel_size=1
+        )
+
+        self.resnet = ResNet(
+            n_channels=[mid_channels],
+            **kwargs
+        )
+
+        self.move_head = nn.Linear(mid_channels, 1)
+        self.pass_head = nn.Linear(mid_channels, 1)
 
     def __call__(self, signal):
         """Compute the logits of all actions for a batch of boards.
@@ -75,11 +83,26 @@ class ConvNet(nn.Module):
         matches the actions of the expert.
         """
         ## YOUR CODE HERE
-        ## Code the forward pass of the network
-        # Placeholder until the forward pass is written (then delete it): the placeholder
-        # layer on the label of every point; the pass gets the mean of their logits.
-        signal = self.embedding(signal)
+        if signal.ndim == 3:
+            board = signal
+            scalars = None
+        else:
+            board = signal[:, 0].long()
+            scalars = signal[:, 1:]
+
+        signal = self.embedding(board).permute(0, 3, 1, 2)
+
+        if scalars is not None:
+            signal = signal + self.scalar_projection(scalars)
+
         signal = self.resnet(signal)
+
+        features = signal.permute(0, 2, 3, 1)
+
+        move_logits = self.move_head(features).flatten(start_dim=1)
+        pass_logits = self.pass_head(signal.mean(dim=(2, 3)))
+
+        return torch.cat([move_logits, pass_logits], dim=1)
 
 
 class ValueNet(nn.Module):
