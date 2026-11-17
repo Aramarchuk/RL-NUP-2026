@@ -9,8 +9,9 @@ class ConvNet(nn.Module):
 
     Structure (C = mid_channels, shapes for a batch of N boards):
 
-        boards                     (N, 9, 9)       integer labels 0..3
-        embedding: 4 labels -> C   (N, C, 9, 9)
+        input                      (N, 3, 9, 9)    board, komi, captures
+        board embedding            (N, C, 9, 9)
+        scalar projection          (N, C, 9, 9)
         ResNet body                (N, C, 9, 9)
         |- move head: linear C -> 1, the same for all 81 points   (N, 81)
         |- pass head: mean over the 81 points, then linear C -> 1 (N, 1)
@@ -42,6 +43,10 @@ class ConvNet(nn.Module):
                  mid_channels,
                  **kwargs):
         super().__init__()
+        ## Initialize the necessary layers
+        # Placeholder until the layers are written (then delete it): one linear layer,
+        # the same for every point, from the label of the point to its logit. It trains,
+        # but it cannot play Go.
         self.embedding = nn.Embedding(in_channels, mid_channels)
         self.resnet = ResNet(**kwargs)
 
@@ -51,9 +56,9 @@ class ConvNet(nn.Module):
         Parameters
         ----------
         signal : torch.Tensor
-            Integer labels of shape ``(N, H, W)``, values
-            ``0 .. in_channels - 1``, from the point of view of the player to
-            move.
+            Either board labels of shape ``(N, H, W)`` or a float tensor of
+            shape ``(N, 3, H, W)`` containing board labels, signed komi and
+            capture difference. The last two planes are normalized.
 
         Returns
         -------
@@ -77,18 +82,15 @@ class ConvNet(nn.Module):
         signal = self.resnet(signal)
 
 
-        points = self.placeholder(signal.flatten(start_dim=1).float()[..., None])[..., 0]
-        return torch.cat([points, points.mean(dim=1, keepdim=True)], dim=1)
-
-
 class ValueNet(nn.Module):
     """Value network for a Go board: what the player to move can expect.
 
     The same body as ``ConvNet`` (the embedding and the ResNet), and one
     number out of the mean of the features of all points:
 
-        boards                     (N, 9, 9)       integer labels 0..3
-        embedding: 4 labels -> C   (N, C, 9, 9)
+        input                      (N, 3, 9, 9)    board, komi, captures
+        board embedding            (N, C, 9, 9)
+        scalar projection          (N, C, 9, 9)
         ResNet body                (N, C, 9, 9)
         mean over the 81 points    (N, C)
         linear C -> 1              (N, 1)
@@ -108,11 +110,17 @@ class ValueNet(nn.Module):
                  **kwargs):
         super().__init__()
         self.embedder = nn.Embedding(num_embeddings=in_channels, embedding_dim=mid_channels)
+        self.feature_embedder = nn.Conv2d(2, mid_channels, kernel_size=1, bias=False)
+        nn.init.zeros_(self.feature_embedder.weight)
         self.body = source.code.networks.core.modules.ResNet([mid_channels], **kwargs)
         self.head = nn.Linear(mid_channels, 1)
 
     def __call__(self, signal):
-        """Values of shape ``(N, 1)`` for boards of shape ``(N, 9, 9)``."""
-        signal = self.embedder(signal).permute(0, 3, 1, 2)
+        """Values of shape ``(N, 1)`` for board or feature-augmented inputs."""
+        features = signal[:, 1:] if signal.ndim == 4 else None
+        board = signal[:, 0].long() if features is not None else signal.long()
+        signal = self.embedder(board).permute(0, 3, 1, 2)
+        if features is not None:
+            signal = signal + self.feature_embedder(features)
         signal = self.body(signal).mean(dim=(2, 3))
         return self.head(signal)
