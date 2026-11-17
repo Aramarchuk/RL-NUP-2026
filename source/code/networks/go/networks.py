@@ -47,7 +47,7 @@ class ConvNet(nn.Module):
         self.embedding = nn.Embedding(in_channels, mid_channels)
 
         self.scalar_projection = nn.Conv2d(
-            2, mid_channels, kernel_size=1
+            2, mid_channels, kernel_size=1, bias=False
         )
 
         self.resnet = ResNet(
