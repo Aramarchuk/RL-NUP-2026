@@ -2,6 +2,8 @@ import torch
 from torch import nn
 import source
 
+from source.code.networks.core.modules import ResNet
+
 
 class ConvNet(nn.Module):
     """Convolutional policy network for small Crafter.
@@ -67,12 +69,15 @@ class ConvNet(nn.Module):
         if head not in ("mean", "flatten"):
             raise ValueError(f"head must be 'mean' or 'flatten', got {head!r}.")
         self.head = head
+        if self.head == "flatten":
+            self.embedding_dim = mid_channels * view_size * view_size
+        else:
+            self.embedding_dim = mid_channels
         self.num_actions = num_actions
-        ## YOUR CODE HERE
-        ## Initialize the necessary layers
-        # Let the unfinished student scaffold reach the grading checks.
-        if not any(True for _ in self.parameters()):
-            self._placeholder = nn.Parameter(torch.zeros(()))
+        self.conv = nn.Conv2d(in_channels, mid_channels, kernel_size=1)
+        self.resnet = ResNet(n_channels=[mid_channels], **kwargs)
+
+        self.head_linear = nn.Linear(self.embedding_dim, self.num_actions)
 
     def __call__(self, signal):
         """Compute the logits of all actions for a batch of observations.
@@ -87,8 +92,13 @@ class ConvNet(nn.Module):
         torch.Tensor
             Logits of shape ``(N, num_actions)``.
         """
-        # Placeholder: no preference, so that the notebook runs before the network is written.
-        logits = torch.zeros(signal.shape[0], self.num_actions)
-        ## YOUR CODE HERE
-        ## Code the forward pass of the network
+        # MY CODE HERE
+        signal = self.conv(signal)
+        signal = self.resnet(signal)
+        if self.head == "mean":
+            head = signal.mean(dim=(2, 3))
+        else:
+            head = torch.flatten(signal, start_dim=1)
+
+        logits = self.head_linear(head)
         return logits

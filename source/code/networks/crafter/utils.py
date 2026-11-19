@@ -1,4 +1,5 @@
 import torch
+import numpy as np
 
 from ... import rl
 from ...simulators import crafter_env
@@ -62,6 +63,7 @@ def choose_action(policy, map_view, feature_vector, T=0):
     int
         Index of the chosen action.
     """
-    ## YOUR CODE HERE
-    action = 0
+    obs = encode_observation(np.expand_dims(map_view, axis=0), np.expand_dims(feature_vector, axis=0))
+    logits = policy(obs)
+    action = rl.utils.sample_action(logits)
     return action
