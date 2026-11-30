@@ -62,17 +62,36 @@ def process_rollouts(
     legal_masks = []
     rewards = []
 
-    ## YOUR CODE HERE
+    for rollout in rollouts:
+        G = np.zeros(len(rollout["rewards"]))
+        ret = 0.0
 
+        for t in reversed(range(len(G))):
+            ret = rollout["rewards"][t] + gamma * ret
+            G[t] = ret
+
+        observations.extend(rollout["observations"])
+        actions.extend(rollout["actions"])
+        log_probabilities.extend(rollout["log_probabilities"])
+        rewards.extend(G)
+
+        if rollout["legal_masks"] is not None:
+            legal_masks.extend(rollout["legal_masks"])
+
+    rewards = np.asarray(rewards)
+
+    if bias_correction and len(rewards) > 0:
+        rewards -= np.mean(rewards)
 
     return {
         "observations": observations,
         "actions": actions,
         "log_probabilities": log_probabilities,
-        "legal_masks": legal_masks,
+        "legal_masks": legal_masks if all(
+            r["legal_masks"] is not None for r in rollouts
+        ) else None,
         "rewards": rewards
     }
-
 
 
 def proximal_loss(
