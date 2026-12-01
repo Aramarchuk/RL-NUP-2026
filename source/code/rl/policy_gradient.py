@@ -2,7 +2,7 @@
 
 import numpy as np
 import torch
-from torch import nn, clamp, dtype
+from torch import nn, clamp
 
 from . import callbacks, tasks, train_loop, utils
 
@@ -79,6 +79,13 @@ def process_rollouts(
             legal_masks.extend(rollout["legal_masks"])
 
     rewards = np.asarray(rewards)
+    actions = np.asarray(actions)
+    log_probabilities = np.asarray(log_probabilities)
+    legal_masks = (
+        np.asarray(legal_masks)
+        if rollouts and all(r["legal_masks"] is not None for r in rollouts)
+        else None
+    )
 
     if bias_correction and len(rewards) > 0:
         rewards -= np.mean(rewards)
@@ -87,9 +94,7 @@ def process_rollouts(
         "observations": observations,
         "actions": actions,
         "log_probabilities": log_probabilities,
-        "legal_masks": legal_masks if all(
-            r["legal_masks"] is not None for r in rollouts
-        ) else None,
+        "legal_masks": legal_masks,
         "rewards": rewards
     }
 

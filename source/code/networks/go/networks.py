@@ -49,6 +49,7 @@ class ConvNet(nn.Module):
         self.scalar_projection = nn.Conv2d(
             2, mid_channels, kernel_size=1, bias=False
         )
+        nn.init.zeros_(self.scalar_projection.weight)
 
         self.resnet = ResNet(
             n_channels=[mid_channels],
@@ -90,14 +91,14 @@ class ConvNet(nn.Module):
             board = signal[:, 0].long()
             scalars = signal[:, 1:]
 
-        signal = self.embedding(board).permute(0, 3, 1, 2)
+        signal = self.embedding(board).transpose(1, -1)
 
         if scalars is not None:
             signal = signal + self.scalar_projection(scalars)
 
         signal = self.resnet(signal)
 
-        features = signal.permute(0, 2, 3, 1)
+        features = signal.transpose(1, -1)
 
         move_logits = self.move_head(features).flatten(start_dim=1)
         pass_logits = self.pass_head(signal.mean(dim=(2, 3)))
