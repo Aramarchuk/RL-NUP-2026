@@ -2,7 +2,7 @@
 
 import numpy as np
 import torch
-from torch import nn
+from torch import nn, clamp, dtype
 
 from . import callbacks, tasks, train_loop, utils
 
@@ -144,8 +144,10 @@ def proximal_loss(
     ...               torch.zeros(2), torch.ones(2))[1]
     0.5
     """
-    loss, deviation = log_probabilities.sum() * 0, 0.0
-    ## YOUR CODE HERE
+    ratio = torch.exp(log_probabilities - behaviour_log_probabilities)
+    clipped = clamp(ratio, 1 - clip, 1 + clip)
+    loss = -torch.mean(torch.minimum(ratio * advantages, clipped * advantages))
+    deviation = torch.mean(ratio != clipped, dtype=torch.float64)
     return loss, deviation
 
 
