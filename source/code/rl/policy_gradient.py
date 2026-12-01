@@ -277,29 +277,59 @@ def train_proximal_policy_gradient(
     for iteration in range(iterations):
         reporter.start_batch(iteration + 1, iterations)
         policy.cpu()
-        rollouts = []
-        ## YOUR CODE HERE
         # Sample new games with the current policy and listed opponents.
+        rollouts = tasks.sample_rollouts(
+            task,
+            policy,
+            iteration,
+            rollouts_per_iteration,
+            generator,
+            opponents=opponents,
+            max_workers=rollout_workers,
+            rollout_callbacks=(reporter.record_rollout,),
+        )
         reporter.after_rollouts(rollouts, iteration + 1)
 
         dataset = None
         loader = validation_loader = None
-        ## YOUR CODE HERE
         # Discount and center rewards, then make minibatches of learner actions.
+        if rollouts:
+            dataset = process_rollouts(rollouts, gamma)
 
         if dataset is not None:
             loader, validation_loader = _rollout_loaders(
                 task, dataset, batch_size, seed + iteration)
 
-        optimizer = loss = None
-        ## YOUR CODE HERE
         # Build one optimizer and the named PPO loss for this rollout batch.
+        model.to(training_device)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+
+        def proximal_batch_loss(batch):
+            _, _, old_log_probs, advantages, _ = batch['data']
+            current = batch['signals']['log_probability']
+            loss_value, _ = proximal_loss(
+                current, old_log_probs, advantages, clip=clip)
+            return loss_value
+
+        loss = {'proximal': proximal_batch_loss}
+        metrics = {
+            'clipped_share': lambda batch: _clipped_ratio_metric(batch, clip)
+        }
 
         fit = None
         if loader is not None and optimizer is not None and loss is not None:
-            pass  # Runnable stub when the student block is removed.
-            ## YOUR CODE HERE
             # Fit for all epochs; clipped share is a metric, not a stop rule.
+            fit = train_loop.train_model(
+                model,
+                epochs_per_batch,
+                loader,
+                validation_loader,
+                loss,
+                optimizer,
+                metrics=metrics,
+                device=training_device,
+                show_progress=show_progress,
+            )
         reporter.finish_batch(policy, rollouts, fit, loader,
                               iteration + 1, iterations)
 
